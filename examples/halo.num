@@ -1,0 +1,17 @@
+# Program demo NumLang v0.2
+6 hitung_tahun_lahir(umur) {
+    7 (2026 - umur)
+}
+
+6 sapa(nama, umur) {
+    1 ("Halo, " + nama + "!")
+    1 ("Perkiraan tahun lahir: " + hitung_tahun_lahir(umur))
+}
+
+1 ("Siapa namamu?")
+5 nama
+
+1 ("Berapa umurmu?")
+5 umur
+
+8 sapa(nama, umur)

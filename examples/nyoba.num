@@ -1,0 +1,7 @@
+# Hitung mundur dari 5 ke 1
+0 hitung = 5
+
+4 (hitung > 0) {
+    1 (hitung)
+    0 hitung = hitung - 1
+}
