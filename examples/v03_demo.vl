@@ -1,0 +1,22 @@
+6 rata_rata(data) {
+    0 total = 0.0
+    0 i = 0
+    0 jumlah = len(data)
+    4 (i < jumlah) {
+        0 total = total + data[i]
+        0 i = i + 1
+    }
+    7 (total / jumlah)
+}
+
+0 nilai = [80, 92.5, 88, 95.5]
+1 ("Data awal: " + nilai)
+1 ("Jumlah data: " + len(nilai))
+
+0 nilai[0] = 85.0
+1 ("Setelah update: " + nilai)
+1 ("Rata-rata: " + rata_rata(nilai))
+
+0 matriks = [[1, 2], [3, 4]]
+0 matriks[1][0] = 99
+1 ("Elemen matriks[1][0]: " + matriks[1][0])
