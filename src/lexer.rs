@@ -19,6 +19,8 @@ pub enum Token {
     RParen,
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
     Comma,
 }
 
@@ -159,6 +161,14 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             '}' => {
                 tokens.push(Token::RBrace);
+                i += 1;
+            }
+            '[' => {
+                tokens.push(Token::LBracket);
+                i += 1;
+            }
+            ']' => {
+                tokens.push(Token::RBracket);
                 i += 1;
             }
             ',' => {

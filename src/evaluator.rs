@@ -8,6 +8,7 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(String),
+    Array(Vec<Value>),
 }
 
 impl Value {
@@ -16,6 +17,7 @@ impl Value {
             Value::Int(n) => *n != 0,
             Value::Float(f) => *f != 0.0 && !f.is_nan(),
             Value::Str(s) => !s.is_empty(),
+            Value::Array(items) => !items.is_empty(),
         }
     }
 }
@@ -26,6 +28,10 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{}", n),
             Value::Float(n) => write!(f, "{}", n),
             Value::Str(s) => write!(f, "{}", s),
+            Value::Array(items) => {
+                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                write!(f, "[{}]", parts.join(", "))
+            }
         }
     }
 }
@@ -34,7 +40,23 @@ fn values_equal(l: &Value, r: &Value) -> bool {
     match (l, r) {
         (Value::Int(a), Value::Float(b)) => (*a as f64) == *b,
         (Value::Float(a), Value::Int(b)) => *a == (*b as f64),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| values_equal(x, y))
+        }
         _ => l == r,
+    }
+}
+
+fn parse_index(val: Value) -> Result<usize, String> {
+    match val {
+        Value::Int(idx) => {
+            if idx < 0 {
+                Err(format!("Indeks array tidak boleh negatif: {}", idx))
+            } else {
+                Ok(idx as usize)
+            }
+        }
+        _ => Err("Indeks array harus berupa bilangan bulat".to_string()),
     }
 }
 
@@ -117,6 +139,46 @@ impl Interpreter {
                 self.env.insert(name.clone(), val);
                 Ok(Flow::Continue)
             }
+            Stmt::IndexAssign {
+                name,
+                indices,
+                value,
+            } => {
+                let new_val = self.eval_expr(value)?;
+                let mut parsed_indices = Vec::with_capacity(indices.len());
+                for idx_expr in indices {
+                    let idx_val = self.eval_expr(idx_expr)?;
+                    parsed_indices.push(parse_index(idx_val)?);
+                }
+
+                let mut current = self
+                    .env
+                    .get_mut(name)
+                    .ok_or_else(|| format!("Variabel '{}' belum didefinisikan", name))?;
+
+                for &idx in &parsed_indices {
+                    match current {
+                        Value::Array(items) => {
+                            let len = items.len();
+                            current = items.get_mut(idx).ok_or_else(|| {
+                                format!(
+                                    "Indeks array {} di luar batas (panjang array: {})",
+                                    idx, len
+                                )
+                            })?;
+                        }
+                        _ => {
+                            return Err(format!(
+                                "Variabel '{}' bukan array atau tidak bisa diindeks",
+                                name
+                            ));
+                        }
+                    }
+                }
+
+                *current = new_val;
+                Ok(Flow::Continue)
+            }
             Stmt::Print(expr) => {
                 let val = self.eval_expr(expr)?;
                 let text = val.to_string();
@@ -166,6 +228,9 @@ impl Interpreter {
                 Ok(Flow::Continue)
             }
             Stmt::FuncDef { name, params, body } => {
+                if name == "len" {
+                    return Err("Nama fungsi 'len' sudah dipakai sebagai fungsi bawaan".to_string());
+                }
                 self.functions.insert(
                     name.clone(),
                     FuncDef {
@@ -187,6 +252,21 @@ impl Interpreter {
     }
 
     fn call_func(&mut self, name: &str, args: &[Expr]) -> Result<Value, String> {
+        if name == "len" {
+            if args.len() != 1 {
+                return Err(format!(
+                    "Fungsi 'len' butuh 1 argumen, tapi dikasih {}",
+                    args.len()
+                ));
+            }
+            let val = self.eval_expr(&args[0])?;
+            return match val {
+                Value::Array(items) => Ok(Value::Int(items.len() as i64)),
+                Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
+                _ => Err("Fungsi 'len' hanya bisa dipakai untuk array atau teks".to_string()),
+            };
+        }
+
         let func = self
             .functions
             .get(name)
@@ -227,6 +307,13 @@ impl Interpreter {
             Expr::Number(n) => Ok(Value::Int(*n)),
             Expr::Float(f) => Ok(Value::Float(*f)),
             Expr::StringLit(s) => Ok(Value::Str(s.clone())),
+            Expr::Array(elements) => {
+                let mut items = Vec::with_capacity(elements.len());
+                for elem in elements {
+                    items.push(self.eval_expr(elem)?);
+                }
+                Ok(Value::Array(items))
+            }
             Expr::Var(name) => self
                 .env
                 .get(name)
@@ -236,8 +323,24 @@ impl Interpreter {
                 Value::Int(n) => Ok(Value::Int(-n)),
                 Value::Float(f) => Ok(Value::Float(-f)),
                 Value::Str(_) => Err("Tanda minus (-) tidak bisa dipakai untuk teks".to_string()),
+                Value::Array(_) => Err("Tanda minus (-) tidak bisa dipakai untuk array".to_string()),
             },
             Expr::Call { name, args } => self.call_func(name, args),
+            Expr::Index { target, index } => {
+                let target_val = self.eval_expr(target)?;
+                let idx_val = self.eval_expr(index)?;
+                let idx = parse_index(idx_val)?;
+                match target_val {
+                    Value::Array(items) => items.get(idx).cloned().ok_or_else(|| {
+                        format!(
+                            "Indeks array {} di luar batas (panjang array: {})",
+                            idx,
+                            items.len()
+                        )
+                    }),
+                    _ => Err("Indeks hanya bisa dipakai pada array".to_string()),
+                }
+            }
             Expr::Binary { left, op, right } => {
                 let l = self.eval_expr(left)?;
                 let r = self.eval_expr(right)?;
@@ -247,8 +350,16 @@ impl Interpreter {
                         (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
                         (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 + b)),
                         (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + b as f64)),
+                        (Value::Array(mut a), Value::Array(b)) => {
+                            a.extend(b);
+                            Ok(Value::Array(a))
+                        }
                         (Value::Str(a), other) => Ok(Value::Str(format!("{}{}", a, other))),
                         (other, Value::Str(b)) => Ok(Value::Str(format!("{}{}", other, b))),
+                        _ => Err(
+                            "Operator '+' hanya bisa dipakai untuk angka, teks, atau array"
+                                .to_string(),
+                        ),
                     },
                     BinOp::Sub => match (l, r) {
                         (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),

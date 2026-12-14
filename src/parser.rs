@@ -6,6 +6,7 @@ pub enum Expr {
     Number(i64),
     Float(f64),
     StringLit(String),
+    Array(Vec<Expr>),
     Var(String),
     UnaryMinus(Box<Expr>),
     Binary {
@@ -16,6 +17,10 @@ pub enum Expr {
     Call {
         name: String,
         args: Vec<Expr>,
+    },
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
     },
 }
 
@@ -39,6 +44,11 @@ pub enum BinOp {
 pub enum Stmt {
     Assign {
         name: String,
+        value: Expr,
+    },
+    IndexAssign {
+        name: String,
+        indices: Vec<Expr>,
         value: Expr,
     },
     Print(Expr),
@@ -150,9 +160,25 @@ impl Parser {
                         ));
                     }
                 };
-                self.expect(Token::Assign)?;
-                let value = self.parse_expr()?;
-                Ok(Stmt::Assign { name, value })
+                if matches!(self.peek(), Some(Token::LBracket)) {
+                    let mut indices = Vec::new();
+                    while matches!(self.peek(), Some(Token::LBracket)) {
+                        self.advance();
+                        indices.push(self.parse_expr()?);
+                        self.expect(Token::RBracket)?;
+                    }
+                    self.expect(Token::Assign)?;
+                    let value = self.parse_expr()?;
+                    Ok(Stmt::IndexAssign {
+                        name,
+                        indices,
+                        value,
+                    })
+                } else {
+                    self.expect(Token::Assign)?;
+                    let value = self.parse_expr()?;
+                    Ok(Stmt::Assign { name, value })
+                }
             }
             Some(Token::Number(1)) => {
                 self.expect(Token::LParen)?;
@@ -331,7 +357,21 @@ impl Parser {
             let expr = self.parse_unary()?;
             return Ok(Expr::UnaryMinus(Box::new(expr)));
         }
-        self.parse_primary()
+        self.parse_postfix()
+    }
+
+    fn parse_postfix(&mut self) -> Result<Expr, String> {
+        let mut expr = self.parse_primary()?;
+        while matches!(self.peek(), Some(Token::LBracket)) {
+            self.advance();
+            let index = self.parse_expr()?;
+            self.expect(Token::RBracket)?;
+            expr = Expr::Index {
+                target: Box::new(expr),
+                index: Box::new(index),
+            };
+        }
+        Ok(expr)
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
@@ -339,6 +379,24 @@ impl Parser {
             Some(Token::Number(n)) => Ok(Expr::Number(n)),
             Some(Token::Float(f)) => Ok(Expr::Float(f)),
             Some(Token::StringLit(s)) => Ok(Expr::StringLit(s)),
+            Some(Token::LBracket) => {
+                let mut elements = Vec::new();
+                if !matches!(self.peek(), Some(Token::RBracket)) {
+                    loop {
+                        elements.push(self.parse_expr()?);
+                        if matches!(self.peek(), Some(Token::Comma)) {
+                            self.advance();
+                            if matches!(self.peek(), Some(Token::RBracket)) {
+                                break;
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Token::RBracket)?;
+                Ok(Expr::Array(elements))
+            }
             Some(Token::Ident(name)) => {
                 if matches!(self.peek(), Some(Token::LParen)) {
                     let args = self.parse_args()?;

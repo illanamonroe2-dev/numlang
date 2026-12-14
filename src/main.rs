@@ -210,4 +210,45 @@ mod tests {
         assert!(eval_to_outputs("1 (10 / 0.0)").is_err());
         assert!(eval_to_outputs("1 (10.5 / 0)").is_err());
     }
+
+    #[test]
+    fn test_array_literals_indexing_and_len() {
+        let src = r#"
+            0 arr = [10, 20, "tiga"]
+            1 (arr[0])
+            1 (len(arr))
+            0 arr[1] = 99
+            1 (arr)
+            0 gabungan = [1, 2] + [3, 4]
+            1 (gabungan)
+            0 matrix = [[1, 2], [3, 4]]
+            0 matrix[1][0] = 42
+            1 (matrix[1][0])
+            1 (len([]))
+            1 (len("Volo"))
+        "#;
+        assert_eq!(
+            eval_to_outputs(src).unwrap(),
+            vec![
+                "10",
+                "3",
+                "[10, 99, tiga]",
+                "[1, 2, 3, 4]",
+                "42",
+                "0",
+                "4",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_array_errors() {
+        assert!(eval_to_outputs("0 a = [1, 2]\n1 (a[2])").is_err());
+        assert!(eval_to_outputs("0 a = [1, 2]\n1 (a[-1])").is_err());
+        assert!(eval_to_outputs("0 a = [1, 2]\n1 (a[0.5])").is_err());
+        assert!(eval_to_outputs("0 a = [1, 2]\n0 a[5] = 10").is_err());
+        assert!(eval_to_outputs("0 x = 10\n1 (x[0])").is_err());
+        assert!(eval_to_outputs("1 (len(123))").is_err());
+        assert!(eval_to_outputs("1 (len())").is_err());
+    }
 }
