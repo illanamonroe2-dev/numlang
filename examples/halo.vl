@@ -1,4 +1,4 @@
-# Program demo NumLang v0.2
+# Program demo Volo v0.3
 6 hitung_tahun_lahir(umur) {
     7 (2026 - umur)
 }

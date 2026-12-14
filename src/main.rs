@@ -30,12 +30,12 @@ fn run_source(source: &str, interpreter: &mut Interpreter) {
 }
 
 fn run_repl() {
-    println!("NumLang v0.2 — ketik 'exit' untuk keluar.");
+    println!("Volo v0.3 — ketik 'exit' untuk keluar.");
     let mut interpreter = Interpreter::new();
     let stdin = io::stdin();
 
     loop {
-        print!("numlang> ");
+        print!("volo> ");
         io::stdout().flush().unwrap();
 
         let mut input = String::new();
@@ -166,10 +166,10 @@ mod tests {
                 1 ("Halo " + orang)
             }
 
-            8 sapa("NumLang")
+            8 sapa("Volo")
             1 (faktorial(5))
         "#;
-        assert_eq!(eval_to_outputs(src).unwrap(), vec!["Halo NumLang", "120"]);
+        assert_eq!(eval_to_outputs(src).unwrap(), vec!["Halo Volo", "120"]);
     }
 
     #[test]

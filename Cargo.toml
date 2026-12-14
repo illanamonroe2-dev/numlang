@@ -1,6 +1,5 @@
 [package]
-name = "numlang"
-version = "0.2.0"
-edition = "2024"
-
-[dependencies]
+name = "volo"
+version = "0.3.0-dev"
+edition = "2021"
+description = "Bahasa pemrograman ringan berbasis opcode yang ditulis dengan Rust"
