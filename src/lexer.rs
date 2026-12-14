@@ -8,6 +8,7 @@ pub enum Token {
     Minus,
     Star,
     Slash,
+    Percent,
     Assign,
     Equal,
     NotEqual,
@@ -15,6 +16,9 @@ pub enum Token {
     LessEqual,
     Greater,
     GreaterEqual,
+    And,
+    Or,
+    Bang,
     LParen,
     RParen,
     LBrace,
@@ -147,6 +151,10 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 tokens.push(Token::Slash);
                 i += 1;
             }
+            '%' => {
+                tokens.push(Token::Percent);
+                i += 1;
+            }
             '(' => {
                 tokens.push(Token::LParen);
                 i += 1;
@@ -189,7 +197,24 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     tokens.push(Token::NotEqual);
                     i += 2;
                 } else {
-                    return Err(format!("Baris {}: karakter tidak dikenal '{}'", line, ch));
+                    tokens.push(Token::Bang);
+                    i += 1;
+                }
+            }
+            '&' => {
+                if i + 1 < chars.len() && chars[i + 1] == '&' {
+                    tokens.push(Token::And);
+                    i += 2;
+                } else {
+                    return Err(format!("Baris {}: gunakan '&&' untuk operator logika AND", line));
+                }
+            }
+            '|' => {
+                if i + 1 < chars.len() && chars[i + 1] == '|' {
+                    tokens.push(Token::Or);
+                    i += 2;
+                } else {
+                    return Err(format!("Baris {}: gunakan '||' untuk operator logika OR", line));
                 }
             }
             '<' => {

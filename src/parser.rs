@@ -9,6 +9,7 @@ pub enum Expr {
     Array(Vec<Expr>),
     Var(String),
     UnaryMinus(Box<Expr>),
+    UnaryNot(Box<Expr>),
     Binary {
         left: Box<Expr>,
         op: BinOp,
@@ -31,12 +32,15 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    Mod,
     Eq,
     NotEq,
     Lt,
     LtEq,
     Gt,
     GtEq,
+    And,
+    Or,
 }
 
 #[allow(dead_code)]
@@ -287,7 +291,35 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {
-        self.parse_comparison()
+        self.parse_or()
+    }
+
+    fn parse_or(&mut self) -> Result<Expr, String> {
+        let mut left = self.parse_and()?;
+        while matches!(self.peek(), Some(Token::Or)) {
+            self.advance();
+            let right = self.parse_and()?;
+            left = Expr::Binary {
+                left: Box::new(left),
+                op: BinOp::Or,
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_and(&mut self) -> Result<Expr, String> {
+        let mut left = self.parse_comparison()?;
+        while matches!(self.peek(), Some(Token::And)) {
+            self.advance();
+            let right = self.parse_comparison()?;
+            left = Expr::Binary {
+                left: Box::new(left),
+                op: BinOp::And,
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
     }
 
     fn parse_comparison(&mut self) -> Result<Expr, String> {
@@ -338,6 +370,7 @@ impl Parser {
             let op = match self.peek() {
                 Some(Token::Star) => BinOp::Mul,
                 Some(Token::Slash) => BinOp::Div,
+                Some(Token::Percent) => BinOp::Mod,
                 _ => break,
             };
             self.advance();
@@ -356,6 +389,11 @@ impl Parser {
             self.advance();
             let expr = self.parse_unary()?;
             return Ok(Expr::UnaryMinus(Box::new(expr)));
+        }
+        if matches!(self.peek(), Some(Token::Bang)) {
+            self.advance();
+            let expr = self.parse_unary()?;
+            return Ok(Expr::UnaryNot(Box::new(expr)));
         }
         self.parse_postfix()
     }

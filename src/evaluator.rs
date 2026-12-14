@@ -3,6 +3,8 @@ use std::fmt;
 use std::io::{self, Write};
 use crate::parser::{BinOp, Expr, Stmt};
 
+const BUILTIN_NAMES: &[&str] = &["len", "push", "pop", "int", "float", "str"];
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i64),
@@ -228,8 +230,11 @@ impl Interpreter {
                 Ok(Flow::Continue)
             }
             Stmt::FuncDef { name, params, body } => {
-                if name == "len" {
-                    return Err("Nama fungsi 'len' sudah dipakai sebagai fungsi bawaan".to_string());
+                if BUILTIN_NAMES.contains(&name.as_str()) {
+                    return Err(format!(
+                        "Nama fungsi '{}' sudah dipakai sebagai fungsi bawaan",
+                        name
+                    ));
                 }
                 self.functions.insert(
                     name.clone(),
@@ -252,19 +257,138 @@ impl Interpreter {
     }
 
     fn call_func(&mut self, name: &str, args: &[Expr]) -> Result<Value, String> {
-        if name == "len" {
-            if args.len() != 1 {
-                return Err(format!(
-                    "Fungsi 'len' butuh 1 argumen, tapi dikasih {}",
-                    args.len()
-                ));
+        match name {
+            "len" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Fungsi 'len' butuh 1 argumen, tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                let val = self.eval_expr(&args[0])?;
+                return match val {
+                    Value::Array(items) => Ok(Value::Int(items.len() as i64)),
+                    Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
+                    _ => Err("Fungsi 'len' hanya bisa dipakai untuk array atau teks".to_string()),
+                };
             }
-            let val = self.eval_expr(&args[0])?;
-            return match val {
-                Value::Array(items) => Ok(Value::Int(items.len() as i64)),
-                Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
-                _ => Err("Fungsi 'len' hanya bisa dipakai untuk array atau teks".to_string()),
-            };
+            "push" => {
+                if args.len() != 2 {
+                    return Err(format!(
+                        "Fungsi 'push' butuh 2 argumen (array, nilai), tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                let item = self.eval_expr(&args[1])?;
+                if let Expr::Var(var_name) = &args[0] {
+                    let target = self
+                        .env
+                        .get_mut(var_name)
+                        .ok_or_else(|| format!("Variabel '{}' belum didefinisikan", var_name))?;
+                    return match target {
+                        Value::Array(items) => {
+                            items.push(item);
+                            Ok(Value::Array(items.clone()))
+                        }
+                        _ => Err("Argumen pertama 'push' harus berupa array".to_string()),
+                    };
+                }
+                let target = self.eval_expr(&args[0])?;
+                return match target {
+                    Value::Array(mut items) => {
+                        items.push(item);
+                        Ok(Value::Array(items))
+                    }
+                    _ => Err("Argumen pertama 'push' harus berupa array".to_string()),
+                };
+            }
+            "pop" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Fungsi 'pop' butuh 1 argumen (array), tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                if let Expr::Var(var_name) = &args[0] {
+                    let target = self
+                        .env
+                        .get_mut(var_name)
+                        .ok_or_else(|| format!("Variabel '{}' belum didefinisikan", var_name))?;
+                    return match target {
+                        Value::Array(items) => items
+                            .pop()
+                            .ok_or_else(|| "Tidak bisa pop dari array kosong".to_string()),
+                        _ => Err("Argumen 'pop' harus berupa array".to_string()),
+                    };
+                }
+                let target = self.eval_expr(&args[0])?;
+                return match target {
+                    Value::Array(mut items) => items
+                        .pop()
+                        .ok_or_else(|| "Tidak bisa pop dari array kosong".to_string()),
+                    _ => Err("Argumen 'pop' harus berupa array".to_string()),
+                };
+            }
+            "int" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Fungsi 'int' butuh 1 argumen, tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                let val = self.eval_expr(&args[0])?;
+                return match val {
+                    Value::Int(n) => Ok(Value::Int(n)),
+                    Value::Float(f) => Ok(Value::Int(f as i64)),
+                    Value::Str(s) => {
+                        let trimmed = s.trim();
+                        if let Ok(n) = trimmed.parse::<i64>() {
+                            Ok(Value::Int(n))
+                        } else if let Ok(f) = trimmed.parse::<f64>() {
+                            if f.is_finite() {
+                                Ok(Value::Int(f as i64))
+                            } else {
+                                Err(format!("Tidak bisa mengubah '{}' menjadi int", s))
+                            }
+                        } else {
+                            Err(format!("Tidak bisa mengubah '{}' menjadi int", s))
+                        }
+                    }
+                    Value::Array(_) => Err("Tidak bisa mengubah array menjadi int".to_string()),
+                };
+            }
+            "float" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Fungsi 'float' butuh 1 argumen, tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                let val = self.eval_expr(&args[0])?;
+                return match val {
+                    Value::Int(n) => Ok(Value::Float(n as f64)),
+                    Value::Float(f) => Ok(Value::Float(f)),
+                    Value::Str(s) => {
+                        let trimmed = s.trim();
+                        match trimmed.parse::<f64>() {
+                            Ok(f) if f.is_finite() => Ok(Value::Float(f)),
+                            _ => Err(format!("Tidak bisa mengubah '{}' menjadi float", s)),
+                        }
+                    }
+                    Value::Array(_) => Err("Tidak bisa mengubah array menjadi float".to_string()),
+                };
+            }
+            "str" => {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Fungsi 'str' butuh 1 argumen, tapi dikasih {}",
+                        args.len()
+                    ));
+                }
+                let val = self.eval_expr(&args[0])?;
+                return Ok(Value::Str(val.to_string()));
+            }
+            _ => {}
         }
 
         let func = self
@@ -325,6 +449,10 @@ impl Interpreter {
                 Value::Str(_) => Err("Tanda minus (-) tidak bisa dipakai untuk teks".to_string()),
                 Value::Array(_) => Err("Tanda minus (-) tidak bisa dipakai untuk array".to_string()),
             },
+            Expr::UnaryNot(inner) => {
+                let val = self.eval_expr(inner)?;
+                Ok(Value::Int(if val.is_truthy() { 0 } else { 1 }))
+            }
             Expr::Call { name, args } => self.call_func(name, args),
             Expr::Index { target, index } => {
                 let target_val = self.eval_expr(target)?;
@@ -342,6 +470,23 @@ impl Interpreter {
                 }
             }
             Expr::Binary { left, op, right } => {
+                if *op == BinOp::And {
+                    let l = self.eval_expr(left)?;
+                    if !l.is_truthy() {
+                        return Ok(Value::Int(0));
+                    }
+                    let r = self.eval_expr(right)?;
+                    return Ok(Value::Int(if r.is_truthy() { 1 } else { 0 }));
+                }
+                if *op == BinOp::Or {
+                    let l = self.eval_expr(left)?;
+                    if l.is_truthy() {
+                        return Ok(Value::Int(1));
+                    }
+                    let r = self.eval_expr(right)?;
+                    return Ok(Value::Int(if r.is_truthy() { 1 } else { 0 }));
+                }
+
                 let l = self.eval_expr(left)?;
                 let r = self.eval_expr(right)?;
                 match op {
@@ -406,12 +551,44 @@ impl Interpreter {
                         }
                         _ => Err("Operator '/' hanya bisa dipakai untuk angka".to_string()),
                     },
+                    BinOp::Mod => match (l, r) {
+                        (Value::Int(a), Value::Int(b)) => {
+                            if b == 0 {
+                                Err("Modulo dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Int(a % b))
+                            }
+                        }
+                        (Value::Float(a), Value::Float(b)) => {
+                            if b == 0.0 {
+                                Err("Modulo dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a % b))
+                            }
+                        }
+                        (Value::Int(a), Value::Float(b)) => {
+                            if b == 0.0 {
+                                Err("Modulo dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a as f64 % b))
+                            }
+                        }
+                        (Value::Float(a), Value::Int(b)) => {
+                            if b == 0 {
+                                Err("Modulo dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a % b as f64))
+                            }
+                        }
+                        _ => Err("Operator '%' hanya bisa dipakai untuk angka".to_string()),
+                    },
                     BinOp::Eq => Ok(Value::Int(if values_equal(&l, &r) { 1 } else { 0 })),
                     BinOp::NotEq => Ok(Value::Int(if !values_equal(&l, &r) { 1 } else { 0 })),
                     BinOp::Lt => compare_nums(&l, &r, |a, b| a < b, |a, b| a < b, "<"),
                     BinOp::LtEq => compare_nums(&l, &r, |a, b| a <= b, |a, b| a <= b, "<="),
                     BinOp::Gt => compare_nums(&l, &r, |a, b| a > b, |a, b| a > b, ">"),
                     BinOp::GtEq => compare_nums(&l, &r, |a, b| a >= b, |a, b| a >= b, ">="),
+                    BinOp::And | BinOp::Or => unreachable!(),
                 }
             }
         }

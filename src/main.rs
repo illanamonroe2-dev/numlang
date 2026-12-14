@@ -6,6 +6,24 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use evaluator::Interpreter;
+use parser::{BinOp, Expr, Stmt};
+
+enum CliMode {
+    Run,
+    Tokens,
+    Ast,
+    Explain,
+}
+
+fn print_usage() {
+    println!("Penggunaan Volo CLI:");
+    println!("  volo                      Jalankan mode REPL interaktif");
+    println!("  volo <file.vl>            Jalankan file sumber Volo");
+    println!("  volo --tokens <file.vl>   Tampilkan hasil tokenisasi lexer");
+    println!("  volo --ast <file.vl>      Tampilkan pohon AST hasil parser");
+    println!("  volo --explain <file.vl>  Terjemahkan opcode Volo ke pseudocode");
+    println!("  volo --help               Tampilkan bantuan ini");
+}
 
 fn run_source(source: &str, interpreter: &mut Interpreter) {
     let tokens = match lexer::tokenize(source) {
@@ -26,6 +44,182 @@ fn run_source(source: &str, interpreter: &mut Interpreter) {
 
     if let Err(err) = interpreter.eval_program(&ast) {
         eprintln!("Error runtime: {}", err);
+    }
+}
+
+fn run_with_mode(source: &str, mode: CliMode) {
+    let tokens = match lexer::tokenize(source) {
+        Ok(t) => t,
+        Err(err) => {
+            eprintln!("Error lexer: {}", err);
+            return;
+        }
+    };
+
+    if matches!(mode, CliMode::Tokens) {
+        for (idx, tok) in tokens.iter().enumerate() {
+            println!("{:>4}: {:?}", idx, tok);
+        }
+        return;
+    }
+
+    let ast = match parser::parse(tokens) {
+        Ok(a) => a,
+        Err(err) => {
+            eprintln!("Error parser: {}", err);
+            return;
+        }
+    };
+
+    match mode {
+        CliMode::Ast => {
+            println!("{:#?}", ast);
+        }
+        CliMode::Explain => {
+            println!("{}", explain_program(&ast));
+        }
+        CliMode::Run => {
+            let mut interpreter = Interpreter::new();
+            if let Err(err) = interpreter.eval_program(&ast) {
+                eprintln!("Error runtime: {}", err);
+            }
+        }
+        CliMode::Tokens => unreachable!(),
+    }
+}
+
+fn explain_program(stmts: &[Stmt]) -> String {
+    let mut lines = Vec::new();
+    for stmt in stmts {
+        explain_stmt(stmt, 0, &mut lines);
+    }
+    lines.join("\n")
+}
+
+fn explain_stmt(stmt: &Stmt, indent: usize, out: &mut Vec<String>) {
+    let pad = "    ".repeat(indent);
+    match stmt {
+        Stmt::Assign { name, value } => {
+            out.push(format!("{}let {} = {}", pad, name, explain_expr(value)));
+        }
+        Stmt::IndexAssign {
+            name,
+            indices,
+            value,
+        } => {
+            let idx_str: String = indices
+                .iter()
+                .map(|i| format!("[{}]", explain_expr(i)))
+                .collect();
+            out.push(format!(
+                "{}set {}{} = {}",
+                pad,
+                name,
+                idx_str,
+                explain_expr(value)
+            ));
+        }
+        Stmt::Print(expr) => {
+            out.push(format!("{}print({})", pad, explain_expr(expr)));
+        }
+        Stmt::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            out.push(format!("{}if ({}) {{", pad, explain_expr(cond)));
+            for s in then_branch {
+                explain_stmt(s, indent + 1, out);
+            }
+            if else_branch.is_empty() {
+                out.push(format!("{}}}", pad));
+            } else {
+                out.push(format!("{}}} else {{", pad));
+                for s in else_branch {
+                    explain_stmt(s, indent + 1, out);
+                }
+                out.push(format!("{}}}", pad));
+            }
+        }
+        Stmt::While { cond, body } => {
+            out.push(format!("{}while ({}) {{", pad, explain_expr(cond)));
+            for s in body {
+                explain_stmt(s, indent + 1, out);
+            }
+            out.push(format!("{}}}", pad));
+        }
+        Stmt::Input(name) => {
+            out.push(format!("{}input {}", pad, name));
+        }
+        Stmt::FuncDef { name, params, body } => {
+            out.push(format!("{}fn {}({}) {{", pad, name, params.join(", ")));
+            for s in body {
+                explain_stmt(s, indent + 1, out);
+            }
+            out.push(format!("{}}}", pad));
+        }
+        Stmt::Return(expr) => {
+            out.push(format!("{}return {}", pad, explain_expr(expr)));
+        }
+        Stmt::CallStmt { name, args } => {
+            let arg_list: Vec<String> = args.iter().map(explain_expr).collect();
+            out.push(format!("{}{}({})", pad, name, arg_list.join(", ")));
+        }
+    }
+}
+
+fn format_child_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Binary { .. } => format!("({})", explain_expr(expr)),
+        _ => explain_expr(expr),
+    }
+}
+
+fn explain_binop(op: &BinOp) -> &'static str {
+    match op {
+        BinOp::Add => "+",
+        BinOp::Sub => "-",
+        BinOp::Mul => "*",
+        BinOp::Div => "/",
+        BinOp::Mod => "%",
+        BinOp::Eq => "==",
+        BinOp::NotEq => "!=",
+        BinOp::Lt => "<",
+        BinOp::LtEq => "<=",
+        BinOp::Gt => ">",
+        BinOp::GtEq => ">=",
+        BinOp::And => "&&",
+        BinOp::Or => "||",
+    }
+}
+
+fn explain_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::Number(n) => n.to_string(),
+        Expr::Float(f) => f.to_string(),
+        Expr::StringLit(s) => format!("{:?}", s),
+        Expr::Array(elements) => {
+            let items: Vec<String> = elements.iter().map(explain_expr).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Expr::Var(name) => name.clone(),
+        Expr::UnaryMinus(inner) => format!("-{}", format_child_expr(inner)),
+        Expr::UnaryNot(inner) => format!("!{}", format_child_expr(inner)),
+        Expr::Binary { left, op, right } => {
+            format!(
+                "{} {} {}",
+                format_child_expr(left),
+                explain_binop(op),
+                format_child_expr(right)
+            )
+        }
+        Expr::Call { name, args } => {
+            let arg_list: Vec<String> = args.iter().map(explain_expr).collect();
+            format!("{}({})", name, arg_list.join(", "))
+        }
+        Expr::Index { target, index } => {
+            format!("{}[{}]", format_child_expr(target), explain_expr(index))
+        }
     }
 }
 
@@ -58,19 +252,40 @@ fn run_repl() {
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    if args.len() > 1 {
-        let path = &args[1];
-        match fs::read_to_string(path) {
-            Ok(source) => {
-                let mut interpreter = Interpreter::new();
-                run_source(&source, &mut interpreter);
-            }
-            Err(err) => {
-                eprintln!("Gagal membaca file '{}': {}", path, err);
-            }
-        }
-    } else {
+    if args.len() == 1 {
         run_repl();
+        return;
+    }
+
+    if args[1] == "--help" || args[1] == "-h" {
+        print_usage();
+        return;
+    }
+
+    let (mode, path) = if args[1].starts_with("--") {
+        let mode = match args[1].as_str() {
+            "--tokens" => CliMode::Tokens,
+            "--ast" => CliMode::Ast,
+            "--explain" => CliMode::Explain,
+            other => {
+                eprintln!("Flag tidak dikenal: '{}'", other);
+                print_usage();
+                return;
+            }
+        };
+        if args.len() < 3 {
+            eprintln!("Flag '{}' membutuhkan nama file .vl", args[1]);
+            print_usage();
+            return;
+        }
+        (mode, &args[2])
+    } else {
+        (CliMode::Run, &args[1])
+    };
+
+    match fs::read_to_string(path) {
+        Ok(source) => run_with_mode(&source, mode),
+        Err(err) => eprintln!("Gagal membaca file '{}': {}", path, err),
     }
 }
 
@@ -250,5 +465,71 @@ mod tests {
         assert!(eval_to_outputs("0 x = 10\n1 (x[0])").is_err());
         assert!(eval_to_outputs("1 (len(123))").is_err());
         assert!(eval_to_outputs("1 (len())").is_err());
+    }
+
+    #[test]
+    fn test_modulo_and_logical_operators() {
+        let src = r#"
+            1 (10 % 3)
+            1 (5.5 % 2.0)
+            1 (1 && 1)
+            1 (1 && 0)
+            1 (0 || 1)
+            1 (0 || 0)
+            1 (!0)
+            1 (!5)
+            1 (0 && (10 / 0))
+            1 (1 || (10 / 0))
+            1 (10 % 2 == 0 && !0)
+        "#;
+        assert_eq!(
+            eval_to_outputs(src).unwrap(),
+            vec!["1", "1.5", "1", "0", "1", "0", "1", "0", "0", "1", "1"]
+        );
+    }
+
+    #[test]
+    fn test_builtin_push_pop_and_conversions() {
+        let src = r#"
+            0 a = [1, 2]
+            8 push(a, 3)
+            1 (a)
+            1 (pop(a))
+            1 (a)
+            1 (int("42") + int(3.9))
+            1 (float("2.5") + float(1))
+            1 (str(123) + "!")
+        "#;
+        assert_eq!(
+            eval_to_outputs(src).unwrap(),
+            vec!["[1, 2, 3]", "3", "[1, 2]", "45", "3.5", "123!"]
+        );
+    }
+
+    #[test]
+    fn test_phase3_errors() {
+        assert!(eval_to_outputs("1 (10 % 0)").is_err());
+        assert!(eval_to_outputs("1 (10.0 % 0.0)").is_err());
+        assert!(eval_to_outputs("0 a = []\n1 (pop(a))").is_err());
+        assert!(eval_to_outputs("1 (int(\"abc\"))").is_err());
+        assert!(eval_to_outputs("1 (float(\"xyz\"))").is_err());
+        assert!(eval_to_outputs("6 push(x) { 7 (x) }").is_err());
+    }
+
+    #[test]
+    fn test_explain_mode() {
+        let src = r#"
+            0 x = 10
+            2 (x % 2 == 0) {
+                1 ("genap")
+            }
+        "#;
+        let tokens = lexer::tokenize(src).unwrap();
+        let ast = parser::parse(tokens).unwrap();
+        let explained = explain_program(&ast);
+        assert_eq!(
+            explained,
+            "let x = 10\nif ((x % 2) == 0) {\n    print(\"genap\")\n}"
+        );
     }
 }
