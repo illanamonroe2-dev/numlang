@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     Number(i64),
+    Float(f64),
     StringLit(String),
     Ident(String),
     Plus,
@@ -90,11 +91,30 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             while i < chars.len() && chars[i].is_ascii_digit() {
                 i += 1;
             }
-            let text: String = chars[start..i].iter().collect();
-            let value = text
-                .parse::<i64>()
-                .map_err(|_| format!("Baris {}: angka terlalu besar '{}'", line, text))?;
-            tokens.push(Token::Number(value));
+            if i < chars.len()
+                && chars[i] == '.'
+                && i + 1 < chars.len()
+                && chars[i + 1].is_ascii_digit()
+            {
+                i += 1;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                let text: String = chars[start..i].iter().collect();
+                let value = text
+                    .parse::<f64>()
+                    .map_err(|_| format!("Baris {}: angka desimal tidak valid '{}'", line, text))?;
+                if !value.is_finite() {
+                    return Err(format!("Baris {}: angka desimal terlalu besar '{}'", line, text));
+                }
+                tokens.push(Token::Float(value));
+            } else {
+                let text: String = chars[start..i].iter().collect();
+                let value = text
+                    .parse::<i64>()
+                    .map_err(|_| format!("Baris {}: angka terlalu besar '{}'", line, text))?;
+                tokens.push(Token::Number(value));
+            }
             continue;
         }
 

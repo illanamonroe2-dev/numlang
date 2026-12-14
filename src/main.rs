@@ -183,4 +183,31 @@ mod tests {
         let res = eval_to_outputs("9 (123)");
         assert!(res.is_err());
     }
+
+    #[test]
+    fn test_float_arithmetic_and_comparisons() {
+        let src = r#"
+            0 a = 0.5 + 1.25
+            0 b = 5 / 2.0
+            0 c = -1.5
+            1 (a)
+            1 (b)
+            1 (b * 3)
+            1 (c)
+            1 (2 == 2.0)
+            1 (3.5 > 3)
+            1 ("Hasil: " + b)
+        "#;
+        assert_eq!(
+            eval_to_outputs(src).unwrap(),
+            vec!["1.75", "2.5", "7.5", "-1.5", "1", "1", "Hasil: 2.5"]
+        );
+    }
+
+    #[test]
+    fn test_float_division_by_zero_error() {
+        assert!(eval_to_outputs("1 (10.0 / 0.0)").is_err());
+        assert!(eval_to_outputs("1 (10 / 0.0)").is_err());
+        assert!(eval_to_outputs("1 (10.5 / 0)").is_err());
+    }
 }

@@ -6,6 +6,7 @@ use crate::parser::{BinOp, Expr, Stmt};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Int(i64),
+    Float(f64),
     Str(String),
 }
 
@@ -13,6 +14,7 @@ impl Value {
     fn is_truthy(&self) -> bool {
         match self {
             Value::Int(n) => *n != 0,
+            Value::Float(f) => *f != 0.0 && !f.is_nan(),
             Value::Str(s) => !s.is_empty(),
         }
     }
@@ -22,9 +24,44 @@ impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Int(n) => write!(f, "{}", n),
+            Value::Float(n) => write!(f, "{}", n),
             Value::Str(s) => write!(f, "{}", s),
         }
     }
+}
+
+fn values_equal(l: &Value, r: &Value) -> bool {
+    match (l, r) {
+        (Value::Int(a), Value::Float(b)) => (*a as f64) == *b,
+        (Value::Float(a), Value::Int(b)) => *a == (*b as f64),
+        _ => l == r,
+    }
+}
+
+fn compare_nums<F, G>(
+    l: &Value,
+    r: &Value,
+    cmp_int: F,
+    cmp_float: G,
+    op_str: &str,
+) -> Result<Value, String>
+where
+    F: FnOnce(i64, i64) -> bool,
+    G: FnOnce(f64, f64) -> bool,
+{
+    let res = match (l, r) {
+        (Value::Int(a), Value::Int(b)) => cmp_int(*a, *b),
+        (Value::Float(a), Value::Float(b)) => cmp_float(*a, *b),
+        (Value::Int(a), Value::Float(b)) => cmp_float(*a as f64, *b),
+        (Value::Float(a), Value::Int(b)) => cmp_float(*a, *b as f64),
+        _ => {
+            return Err(format!(
+                "Operator '{}' hanya bisa dipakai untuk angka",
+                op_str
+            ));
+        }
+    };
+    Ok(Value::Int(if res { 1 } else { 0 }))
 }
 
 #[derive(Clone)]
@@ -114,9 +151,16 @@ impl Interpreter {
                     .read_line(&mut input)
                     .map_err(|e| format!("Gagal membaca input: {}", e))?;
                 let trimmed = input.trim();
-                let val = match trimmed.parse::<i64>() {
-                    Ok(n) => Value::Int(n),
-                    Err(_) => Value::Str(trimmed.to_string()),
+                let val = if let Ok(n) = trimmed.parse::<i64>() {
+                    Value::Int(n)
+                } else if let Ok(f) = trimmed.parse::<f64>() {
+                    if f.is_finite() {
+                        Value::Float(f)
+                    } else {
+                        Value::Str(trimmed.to_string())
+                    }
+                } else {
+                    Value::Str(trimmed.to_string())
                 };
                 self.env.insert(name.clone(), val);
                 Ok(Flow::Continue)
@@ -181,6 +225,7 @@ impl Interpreter {
     fn eval_expr(&mut self, expr: &Expr) -> Result<Value, String> {
         match expr {
             Expr::Number(n) => Ok(Value::Int(*n)),
+            Expr::Float(f) => Ok(Value::Float(*f)),
             Expr::StringLit(s) => Ok(Value::Str(s.clone())),
             Expr::Var(name) => self
                 .env
@@ -189,6 +234,7 @@ impl Interpreter {
                 .ok_or_else(|| format!("Variabel '{}' belum didefinisikan", name)),
             Expr::UnaryMinus(inner) => match self.eval_expr(inner)? {
                 Value::Int(n) => Ok(Value::Int(-n)),
+                Value::Float(f) => Ok(Value::Float(-f)),
                 Value::Str(_) => Err("Tanda minus (-) tidak bisa dipakai untuk teks".to_string()),
             },
             Expr::Call { name, args } => self.call_func(name, args),
@@ -198,16 +244,24 @@ impl Interpreter {
                 match op {
                     BinOp::Add => match (l, r) {
                         (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
-                        (Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
-                        (Value::Str(a), Value::Int(b)) => Ok(Value::Str(format!("{}{}", a, b))),
-                        (Value::Int(a), Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
+                        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a + b)),
+                        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 + b)),
+                        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a + b as f64)),
+                        (Value::Str(a), other) => Ok(Value::Str(format!("{}{}", a, other))),
+                        (other, Value::Str(b)) => Ok(Value::Str(format!("{}{}", other, b))),
                     },
                     BinOp::Sub => match (l, r) {
                         (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a - b)),
+                        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a - b)),
+                        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 - b)),
+                        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a - b as f64)),
                         _ => Err("Operator '-' hanya bisa dipakai untuk angka".to_string()),
                     },
                     BinOp::Mul => match (l, r) {
                         (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a * b)),
+                        (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a * b)),
+                        (Value::Int(a), Value::Float(b)) => Ok(Value::Float(a as f64 * b)),
+                        (Value::Float(a), Value::Int(b)) => Ok(Value::Float(a * b as f64)),
                         _ => Err("Operator '*' hanya bisa dipakai untuk angka".to_string()),
                     },
                     BinOp::Div => match (l, r) {
@@ -218,26 +272,35 @@ impl Interpreter {
                                 Ok(Value::Int(a / b))
                             }
                         }
+                        (Value::Float(a), Value::Float(b)) => {
+                            if b == 0.0 {
+                                Err("Pembagian dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a / b))
+                            }
+                        }
+                        (Value::Int(a), Value::Float(b)) => {
+                            if b == 0.0 {
+                                Err("Pembagian dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a as f64 / b))
+                            }
+                        }
+                        (Value::Float(a), Value::Int(b)) => {
+                            if b == 0 {
+                                Err("Pembagian dengan nol tidak diperbolehkan".to_string())
+                            } else {
+                                Ok(Value::Float(a / b as f64))
+                            }
+                        }
                         _ => Err("Operator '/' hanya bisa dipakai untuk angka".to_string()),
                     },
-                    BinOp::Eq => Ok(Value::Int(if l == r { 1 } else { 0 })),
-                    BinOp::NotEq => Ok(Value::Int(if l != r { 1 } else { 0 })),
-                    BinOp::Lt => match (l, r) {
-                        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a < b { 1 } else { 0 })),
-                        _ => Err("Operator '<' hanya bisa dipakai untuk angka".to_string()),
-                    },
-                    BinOp::LtEq => match (l, r) {
-                        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a <= b { 1 } else { 0 })),
-                        _ => Err("Operator '<=' hanya bisa dipakai untuk angka".to_string()),
-                    },
-                    BinOp::Gt => match (l, r) {
-                        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a > b { 1 } else { 0 })),
-                        _ => Err("Operator '>' hanya bisa dipakai untuk angka".to_string()),
-                    },
-                    BinOp::GtEq => match (l, r) {
-                        (Value::Int(a), Value::Int(b)) => Ok(Value::Int(if a >= b { 1 } else { 0 })),
-                        _ => Err("Operator '>=' hanya bisa dipakai untuk angka".to_string()),
-                    },
+                    BinOp::Eq => Ok(Value::Int(if values_equal(&l, &r) { 1 } else { 0 })),
+                    BinOp::NotEq => Ok(Value::Int(if !values_equal(&l, &r) { 1 } else { 0 })),
+                    BinOp::Lt => compare_nums(&l, &r, |a, b| a < b, |a, b| a < b, "<"),
+                    BinOp::LtEq => compare_nums(&l, &r, |a, b| a <= b, |a, b| a <= b, "<="),
+                    BinOp::Gt => compare_nums(&l, &r, |a, b| a > b, |a, b| a > b, ">"),
+                    BinOp::GtEq => compare_nums(&l, &r, |a, b| a >= b, |a, b| a >= b, ">="),
                 }
             }
         }

@@ -4,6 +4,7 @@ use crate::lexer::Token;
 #[derive(Debug, Clone)]
 pub enum Expr {
     Number(i64),
+    Float(f64),
     StringLit(String),
     Var(String),
     UnaryMinus(Box<Expr>),
@@ -336,6 +337,7 @@ impl Parser {
     fn parse_primary(&mut self) -> Result<Expr, String> {
         match self.advance() {
             Some(Token::Number(n)) => Ok(Expr::Number(n)),
+            Some(Token::Float(f)) => Ok(Expr::Float(f)),
             Some(Token::StringLit(s)) => Ok(Expr::StringLit(s)),
             Some(Token::Ident(name)) => {
                 if matches!(self.peek(), Some(Token::LParen)) {
