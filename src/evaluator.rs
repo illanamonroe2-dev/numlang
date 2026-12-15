@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io::{self, Write};
 use crate::parser::{BinOp, Expr, Stmt};
@@ -102,8 +102,9 @@ enum Flow {
 pub struct Interpreter {
     env: HashMap<String, Value>,
     functions: HashMap<String, FuncDef>,
-    #[allow(dead_code)]
     outputs: Vec<String>,
+    inputs: Option<VecDeque<String>>,
+    print_to_stdout: bool,
 }
 
 impl Interpreter {
@@ -112,10 +113,21 @@ impl Interpreter {
             env: HashMap::new(),
             functions: HashMap::new(),
             outputs: Vec::new(),
+            inputs: None,
+            print_to_stdout: true,
         }
     }
 
-    #[cfg(test)]
+    pub fn new_buffered(input_lines: Vec<String>) -> Self {
+        Self {
+            env: HashMap::new(),
+            functions: HashMap::new(),
+            outputs: Vec::new(),
+            inputs: Some(VecDeque::from(input_lines)),
+            print_to_stdout: false,
+        }
+    }
+
     pub fn outputs(&self) -> &[String] {
         &self.outputs
     }
@@ -184,7 +196,9 @@ impl Interpreter {
             Stmt::Print(expr) => {
                 let val = self.eval_expr(expr)?;
                 let text = val.to_string();
-                println!("{}", text);
+                if self.print_to_stdout {
+                    println!("{}", text);
+                }
                 self.outputs.push(text);
                 Ok(Flow::Continue)
             }
@@ -209,12 +223,19 @@ impl Interpreter {
                 Ok(Flow::Continue)
             }
             Stmt::Input(name) => {
-                io::stdout().flush().ok();
-                let mut input = String::new();
-                io::stdin()
-                    .read_line(&mut input)
-                    .map_err(|e| format!("Gagal membaca input: {}", e))?;
-                let trimmed = input.trim();
+                let raw_input = if let Some(queue) = &mut self.inputs {
+                    queue
+                        .pop_front()
+                        .ok_or_else(|| format!("Input untuk '{}' tidak tersedia", name))?
+                } else {
+                    io::stdout().flush().ok();
+                    let mut input = String::new();
+                    io::stdin()
+                        .read_line(&mut input)
+                        .map_err(|e| format!("Gagal membaca input: {}", e))?;
+                    input
+                };
+                let trimmed = raw_input.trim();
                 let val = if let Ok(n) = trimmed.parse::<i64>() {
                     Value::Int(n)
                 } else if let Ok(f) = trimmed.parse::<f64>() {

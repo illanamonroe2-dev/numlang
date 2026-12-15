@@ -2,4 +2,9 @@
 name = "volo"
 version = "0.3.0-dev"
 edition = "2021"
-description = "Bahasa pemrograman ringan berbasis opcode yang ditulis dengan Rust"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"

@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Volo v0.3 — Numeric Opcode Processor</title>
+  <style>
+    :root {
+      --chassis: #d6d4cb;
+      --chassis-dark: #b8b5a8;
+      --chassis-border: #42413b;
+      --panel-dark: #1e201d;
+      --panel-inner: #121411;
+      --screen-bg: #0c0f0c;
+      --screen-text: #48e574;
+      --screen-dim: #25823e;
+      --btn-face: #eae8df;
+      --accent-red: #b22222;
+      --accent-amber: #e59400;
+      --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+      --sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #232422;
+      color: #1e201d;
+      font-family: var(--sans);
+      padding: 16px;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+    }
+
+    /* Main Chassis */
+    .instrument-rack {
+      width: 100%;
+      max-width: 1360px;
+      background: var(--chassis);
+      border: 4px solid var(--chassis-border);
+      box-shadow:
+        0 12px 32px rgba(0, 0, 0, 0.6),
+        inset 2px 2px 0 #fff,
+        inset -2px -2px 0 var(--chassis-dark);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+    }
+
+    /* Hardware Screws */
+    .screw {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      background: var(--chassis-dark);
+      border: 1px solid var(--chassis-border);
+      border-radius: 50%;
+    }
+    .screw::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      left: 1px;
+      width: 6px;
+      height: 1px;
+      background: #333;
+    }
+    .screw-tl { top: 6px; left: 6px; }
+    .screw-tr { top: 6px; right: 6px; }
+    .screw-bl { bottom: 6px; left: 6px; }
+    .screw-br { bottom: 6px; right: 6px; }
+
+    /* Top Control Bar */
+    header {
+      background: var(--chassis-dark);
+      border: 2px solid var(--chassis-border);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #8c897d;
+    }
+
+    .brand-section {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-section h1 {
+      font-size: 1.3rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #111;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-tag {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: bold;
+      background: #111;
+      color: #fff;
+      padding: 2px 6px;
+      border: 1px solid #444;
+    }
+
+    /* LED Status Light */
+    .led-container {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      color: #2b2c28;
+    }
+
+    .led-light {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #444;
+      border: 1px solid #111;
+      box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.5);
+      transition: background 0.3s;
+    }
+
+    .led-light.active {
+      background: #00ff66;
+      box-shadow:
+        0 0 8px #00ff66,
+        0 0 2px #00ff66,
+        inset 1px 1px 2px #fff;
+    }
+
+    /* Control Panel Controls */
+    .hardware-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .selector-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: bold;
+      text-transform: uppercase;
+    }
+
+    select {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      font-weight: bold;
+      background: var(--btn-face);
+      border: 2px solid var(--chassis-border);
+      padding: 6px 10px;
+      color: #111;
+      outline: none;
+      box-shadow: 1px 1px 0 #fff inset, 1px 1px 0 #111;
+    }
+
+    /* Tactile Buttons */
+    .btn-tactile {
+      font-family: var(--sans);
+      font-size: 0.85rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border: 2px solid var(--chassis-border);
+      background: var(--btn-face);
+      color: #111;
+      padding: 7px 16px;
+      cursor: pointer;
+      position: relative;
+      user-select: none;
+      box-shadow:
+        inset 1px 1px 0 #fff,
+        2px 2px 0 #111;
+    }
+
+    .btn-tactile:active:not(:disabled) {
+      transform: translate(1px, 1px);
+      box-shadow:
+        inset 1px 1px 1px rgba(0, 0, 0, 0.2),
+        1px 1px 0 #111;
+    }
+
+    .btn-tactile.run {
+      background: var(--accent-red);
+      color: #fff;
+      border-color: #500;
+      box-shadow:
+        inset 1px 1px 0 rgba(255, 255, 255, 0.4),
+        2px 2px 0 #111;
+    }
+
+    .btn-tactile:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Main Rack Grid */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 12px;
+      min-height: 480px;
+    }
+
+    /* Sub-panels */
+    .sub-panel {
+      background: var(--panel-dark);
+      border: 2px solid var(--chassis-border);
+      box-shadow: inset 1px 1px 4px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      min-width: 0;
+    }
+
+    .panel-bezel {
+      background: #2b2c28;
+      color: #b5b4a8;
+      border-bottom: 2px solid var(--chassis-border);
+      padding: 6px 12px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: bold;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .panel-inner {
+      flex: 1;
+      background: var(--panel-inner);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      min-height: 0;
+    }
+
+    /* Editor Layout with Synced Gutter */
+    .editor-container {
+      flex: 1;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+      min-height: 300px;
+    }
+
+    .gutter {
+      width: 42px;
+      background: #181916;
+      border-right: 1px solid #333;
+      padding: 12px 8px 12px 4px;
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      line-height: 1.6;
+      color: #55584f;
+      text-align: right;
+      user-select: none;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    textarea#editor {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      resize: none;
+      padding: 12px 14px;
+      color: #dfdfd6;
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      line-height: 1.6;
+      tab-size: 4;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    /* STDIN Section */
+    .stdin-section {
+      background: #181916;
+      border-top: 2px solid var(--chassis-border);
+      padding: 8px 12px;
+    }
+
+    .stdin-section label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: bold;
+      color: #8c897d;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    textarea#stdin {
+      width: 100%;
+      height: 54px;
+      background: #0d0e0c;
+      border: 1px solid #3a3c36;
+      color: var(--accent-amber);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 6px;
+      resize: none;
+      outline: none;
+    }
+
+    /* Tabs & Hardware Display */
+    .tab-rack {
+      display: flex;
+      gap: 3px;
+      background: #222320;
+      padding: 4px 6px 0;
+      border-bottom: 2px solid var(--chassis-border);
+    }
+
+    .tab-btn {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      background: #2e302b;
+      color: #72756a;
+      border: 1px solid var(--chassis-border);
+      border-bottom: none;
+      padding: 5px 12px;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .tab-btn.active {
+      background: var(--screen-bg);
+      color: var(--screen-text);
+      border-color: var(--chassis-border);
+      box-shadow: inset 0 2px 0 var(--screen-text);
+      z-index: 2;
+    }
+
+    /* CRT Display Output */
+    .display-screen {
+      flex: 1;
+      background: var(--screen-bg);
+      padding: 14px;
+      overflow: auto;
+      position: relative;
+    }
+
+    .display-screen::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background:
+        linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%),
+        linear-gradient(90deg, rgba(255, 0, 0, 0.02), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.02));
+      background-size: 100% 3px, 6px 100%;
+      pointer-events: none;
+    }
+
+    pre#output {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      line-height: 1.55;
+      color: var(--screen-text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    pre#output.error {
+      color: #ff4c4c;
+    }
+
+    pre#output.muted {
+      color: var(--screen-dim);
+    }
+
+    /* Bottom Specs Strip */
+    footer {
+      background: var(--chassis-dark);
+      border: 2px solid var(--chassis-border);
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      box-shadow: inset 1px 1px 0 #fff;
+    }
+
+    .spec-block {
+      background: #2a2c27;
+      color: #d1d0c5;
+      padding: 4px 8px;
+      border: 1px solid var(--chassis-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: 1 1 auto;
+      white-space: nowrap;
+    }
+
+    .spec-block span:first-child {
+      color: #8c897d;
+    }
+
+    .spec-block span:last-child {
+      color: #fff;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #121310;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #333630;
+      border: 1px solid #444;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #444940;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="instrument-rack">
+    <div class="screw screw-tl"></div>
+    <div class="screw screw-tr"></div>
+    <div class="screw screw-bl"></div>
+    <div class="screw screw-br"></div>
+
+    <header>
+      <div class="brand-section">
+        <h1>VOLO <span class="brand-tag">OPCODE-03</span></h1>
+        <div class="led-container">
+          <div id="led" class="led-light"></div>
+          <span id="status">WASM OFFLINE</span>
+        </div>
+      </div>
+
+      <div class="hardware-controls">
+        <div class="selector-group">
+          <label for="preset">PRESET:</label>
+          <select id="preset">
+            <option value="demo">01: Rata-rata &amp; Array</option>
+            <option value="fizzbuzz">02: FizzBuzz (% &amp; Logic)</option>
+            <option value="factorial">03: Rekursi Faktorial</option>
+            <option value="input">04: Interaktif (Opcode 5)</option>
+          </select>
+        </div>
+        <button id="runBtn" class="btn-tactile run" disabled>▸ EXECUTE (Ctrl+↵)</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="sub-panel">
+        <div class="panel-bezel">
+          <span>[ INPUT BUS // SOURCE.VL ]</span>
+          <span>NUMERIC OPCODE MATRIX</span>
+        </div>
+        <div class="panel-inner">
+          <div class="editor-container">
+            <div id="gutter" class="gutter">1</div>
+            <textarea id="editor" spellcheck="false"></textarea>
+          </div>
+          <div class="stdin-section">
+            <label for="stdin">STDIN BUFFER (OPCODE 5 READ QUEUE)</label>
+            <textarea id="stdin" spellcheck="false" placeholder="Masukkan input baris demi baris jika memakai opcode 5..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section class="sub-panel">
+        <div class="tab-rack">
+          <button class="tab-btn active" data-mode="run">OUTPUT</button>
+          <button class="tab-btn" data-mode="explain">EXPLAIN</button>
+          <button class="tab-btn" data-mode="tokens">TOKENS</button>
+          <button class="tab-btn" data-mode="ast">AST</button>
+        </div>
+        <div class="panel-bezel" style="border-top: none;">
+          <span>[ MONITOR OUTPUT ]</span>
+          <span id="timing">EXEC: 0.00 MS</span>
+        </div>
+        <div class="display-screen">
+          <pre id="output" class="muted">Initializing WebAssembly core...</pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="spec-block"><span>0</span><span>SET</span></div>
+      <div class="spec-block"><span>1</span><span>OUT</span></div>
+      <div class="spec-block"><span>2</span><span>IF</span></div>
+      <div class="spec-block"><span>3</span><span>ELSE</span></div>
+      <div class="spec-block"><span>4</span><span>LOOP</span></div>
+      <div class="spec-block"><span>5</span><span>IN</span></div>
+      <div class="spec-block"><span>6</span><span>FN</span></div>
+      <div class="spec-block"><span>7</span><span>RET</span></div>
+      <div class="spec-block"><span>8</span><span>CALL</span></div>
+      <div class="spec-block"><span>BUILTIN</span><span>LEN PUSH POP INT FLOAT STR</span></div>
+    </footer>
+  </div>
+
+  <script type="module">
+    import init, {
+      wasm_run,
+      wasm_tokens,
+      wasm_ast,
+      wasm_explain
+    } from "./pkg/volo.js";
+
+    const PRESETS = {
+      demo: {
+        code: `6 rata_rata(data) {
+    0 total = 0.0
+    0 i = 0
+    0 jumlah = len(data)
+    4 (i < jumlah) {
+        0 total = total + data[i]
+        0 i = i + 1
+    }
+    7 (total / jumlah)
+}
+
+0 nilai = [80, 92.5, 88, 95.5]
+8 push(nilai, 100)
+1 ("Data: " + nilai)
+1 ("Jumlah: " + len(nilai))
+1 ("Rata-rata: " + rata_rata(nilai))`,
+        stdin: ""
+      },
+      fizzbuzz: {
+        code: `0 i = 1
+4 (i <= 15) {
+    2 (i % 3 == 0 && i % 5 == 0) {
+        1 ("FizzBuzz")
+    } 3 {
+        2 (i % 3 == 0) {
+            1 ("Fizz")
+        } 3 {
+            2 (i % 5 == 0) {
+                1 ("Buzz")
+            } 3 {
+                1 (i)
+            }
+        }
+    }
+    0 i = i + 1
+}`,
+        stdin: ""
+      },
+      factorial: {
+        code: `6 faktorial(n) {
+    2 (n <= 1) {
+        7 (1)
+    }
+    7 (n * faktorial(n - 1))
+}
+
+0 i = 1
+4 (i <= 7) {
+    1 (str(i) + "! = " + faktorial(i))
+    0 i = i + 1
+}`,
+        stdin: ""
+      },
+      input: {
+        code: `5 nama
+5 angka
+1 ("Halo, " + nama + "!")
+2 (angka % 2 == 0) {
+    1 (str(angka) + " adalah bilangan genap")
+} 3 {
+    1 (str(angka) + " adalah bilangan ganjil")
+}`,
+        stdin: "Volo\n42"
+      }
+    };
+
+    const editor = document.getElementById("editor");
+    const gutter = document.getElementById("gutter");
+    const stdinEl = document.getElementById("stdin");
+    const outputEl = document.getElementById("output");
+    const led = document.getElementById("led");
+    const statusEl = document.getElementById("status");
+    const timingEl = document.getElementById("timing");
+    const runBtn = document.getElementById("runBtn");
+    const presetEl = document.getElementById("preset");
+    const tabs = document.querySelectorAll(".tab-btn");
+
+    let currentMode = "run";
+    let wasmReady = false;
+
+    function updateLineNumbers() {
+      const lines = editor.value.split("\n").length;
+      gutter.innerHTML = Array.from({ length: lines }, (_, i) => i + 1).join("<br>");
+    }
+
+    function loadPreset(key) {
+      const p = PRESETS[key];
+      editor.value = p.code;
+      stdinEl.value = p.stdin;
+      updateLineNumbers();
+      if (wasmReady) execute();
+    }
+
+    function execute() {
+      if (!wasmReady) return;
+      const src = editor.value;
+      const input = stdinEl.value;
+      const start = performance.now();
+
+      try {
+        let result = "";
+        if (currentMode === "run") {
+          result = wasm_run(src, input);
+        } else if (currentMode === "explain") {
+          result = wasm_explain(src);
+        } else if (currentMode === "tokens") {
+          result = wasm_tokens(src);
+        } else if (currentMode === "ast") {
+          result = wasm_ast(src);
+        }
+
+        const elapsed = (performance.now() - start).toFixed(2);
+        timingEl.textContent = `EXEC: ${elapsed} MS`;
+        outputEl.className = result ? "" : "muted";
+        outputEl.textContent = result || "(NO OUTPUT)";
+      } catch (err) {
+        const elapsed = (performance.now() - start).toFixed(2);
+        timingEl.textContent = `EXEC: ${elapsed} MS`;
+        outputEl.className = "error";
+        outputEl.textContent = String(err);
+      }
+    }
+
+    editor.addEventListener("input", updateLineNumbers);
+    editor.addEventListener("scroll", () => {
+      gutter.scrollTop = editor.scrollTop;
+    });
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        currentMode = tab.dataset.mode;
+        execute();
+      });
+    });
+
+    presetEl.addEventListener("change", () => loadPreset(presetEl.value));
+    runBtn.addEventListener("click", execute);
+
+    editor.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        execute();
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value =
+          editor.value.substring(0, start) +
+          "    " +
+          editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + 4;
+        updateLineNumbers();
+      }
+    });
+
+    loadPreset("demo");
+
+    init()
+      .then(() => {
+        wasmReady = true;
+        led.classList.add("active");
+        statusEl.textContent = "WASM READY";
+        runBtn.disabled = false;
+        execute();
+      })
+      .catch((err) => {
+        statusEl.textContent = "WASM ERROR";
+        outputEl.className = "error";
+        outputEl.textContent = `WASM CORE FAILURE: ${err}`;
+      });
+  </script>
+</body>
+</html>

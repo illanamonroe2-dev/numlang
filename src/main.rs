@@ -1,12 +1,8 @@
-mod evaluator;
-mod lexer;
-mod parser;
-
 use std::env;
 use std::fs;
 use std::io::{self, Write};
-use evaluator::Interpreter;
-use parser::{BinOp, Expr, Stmt};
+use volo::evaluator::Interpreter;
+use volo::{inspect_ast, inspect_explain, inspect_tokens, lexer, parser};
 
 enum CliMode {
     Run,
@@ -48,177 +44,22 @@ fn run_source(source: &str, interpreter: &mut Interpreter) {
 }
 
 fn run_with_mode(source: &str, mode: CliMode) {
-    let tokens = match lexer::tokenize(source) {
-        Ok(t) => t,
-        Err(err) => {
-            eprintln!("Error lexer: {}", err);
-            return;
-        }
-    };
-
-    if matches!(mode, CliMode::Tokens) {
-        for (idx, tok) in tokens.iter().enumerate() {
-            println!("{:>4}: {:?}", idx, tok);
-        }
-        return;
-    }
-
-    let ast = match parser::parse(tokens) {
-        Ok(a) => a,
-        Err(err) => {
-            eprintln!("Error parser: {}", err);
-            return;
-        }
-    };
-
     match mode {
-        CliMode::Ast => {
-            println!("{:#?}", ast);
-        }
-        CliMode::Explain => {
-            println!("{}", explain_program(&ast));
-        }
+        CliMode::Tokens => match inspect_tokens(source) {
+            Ok(out) => println!("{}", out),
+            Err(err) => eprintln!("{}", err),
+        },
+        CliMode::Ast => match inspect_ast(source) {
+            Ok(out) => println!("{}", out),
+            Err(err) => eprintln!("{}", err),
+        },
+        CliMode::Explain => match inspect_explain(source) {
+            Ok(out) => println!("{}", out),
+            Err(err) => eprintln!("{}", err),
+        },
         CliMode::Run => {
             let mut interpreter = Interpreter::new();
-            if let Err(err) = interpreter.eval_program(&ast) {
-                eprintln!("Error runtime: {}", err);
-            }
-        }
-        CliMode::Tokens => unreachable!(),
-    }
-}
-
-fn explain_program(stmts: &[Stmt]) -> String {
-    let mut lines = Vec::new();
-    for stmt in stmts {
-        explain_stmt(stmt, 0, &mut lines);
-    }
-    lines.join("\n")
-}
-
-fn explain_stmt(stmt: &Stmt, indent: usize, out: &mut Vec<String>) {
-    let pad = "    ".repeat(indent);
-    match stmt {
-        Stmt::Assign { name, value } => {
-            out.push(format!("{}let {} = {}", pad, name, explain_expr(value)));
-        }
-        Stmt::IndexAssign {
-            name,
-            indices,
-            value,
-        } => {
-            let idx_str: String = indices
-                .iter()
-                .map(|i| format!("[{}]", explain_expr(i)))
-                .collect();
-            out.push(format!(
-                "{}set {}{} = {}",
-                pad,
-                name,
-                idx_str,
-                explain_expr(value)
-            ));
-        }
-        Stmt::Print(expr) => {
-            out.push(format!("{}print({})", pad, explain_expr(expr)));
-        }
-        Stmt::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            out.push(format!("{}if ({}) {{", pad, explain_expr(cond)));
-            for s in then_branch {
-                explain_stmt(s, indent + 1, out);
-            }
-            if else_branch.is_empty() {
-                out.push(format!("{}}}", pad));
-            } else {
-                out.push(format!("{}}} else {{", pad));
-                for s in else_branch {
-                    explain_stmt(s, indent + 1, out);
-                }
-                out.push(format!("{}}}", pad));
-            }
-        }
-        Stmt::While { cond, body } => {
-            out.push(format!("{}while ({}) {{", pad, explain_expr(cond)));
-            for s in body {
-                explain_stmt(s, indent + 1, out);
-            }
-            out.push(format!("{}}}", pad));
-        }
-        Stmt::Input(name) => {
-            out.push(format!("{}input {}", pad, name));
-        }
-        Stmt::FuncDef { name, params, body } => {
-            out.push(format!("{}fn {}({}) {{", pad, name, params.join(", ")));
-            for s in body {
-                explain_stmt(s, indent + 1, out);
-            }
-            out.push(format!("{}}}", pad));
-        }
-        Stmt::Return(expr) => {
-            out.push(format!("{}return {}", pad, explain_expr(expr)));
-        }
-        Stmt::CallStmt { name, args } => {
-            let arg_list: Vec<String> = args.iter().map(explain_expr).collect();
-            out.push(format!("{}{}({})", pad, name, arg_list.join(", ")));
-        }
-    }
-}
-
-fn format_child_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::Binary { .. } => format!("({})", explain_expr(expr)),
-        _ => explain_expr(expr),
-    }
-}
-
-fn explain_binop(op: &BinOp) -> &'static str {
-    match op {
-        BinOp::Add => "+",
-        BinOp::Sub => "-",
-        BinOp::Mul => "*",
-        BinOp::Div => "/",
-        BinOp::Mod => "%",
-        BinOp::Eq => "==",
-        BinOp::NotEq => "!=",
-        BinOp::Lt => "<",
-        BinOp::LtEq => "<=",
-        BinOp::Gt => ">",
-        BinOp::GtEq => ">=",
-        BinOp::And => "&&",
-        BinOp::Or => "||",
-    }
-}
-
-fn explain_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::Number(n) => n.to_string(),
-        Expr::Float(f) => f.to_string(),
-        Expr::StringLit(s) => format!("{:?}", s),
-        Expr::Array(elements) => {
-            let items: Vec<String> = elements.iter().map(explain_expr).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Expr::Var(name) => name.clone(),
-        Expr::UnaryMinus(inner) => format!("-{}", format_child_expr(inner)),
-        Expr::UnaryNot(inner) => format!("!{}", format_child_expr(inner)),
-        Expr::Binary { left, op, right } => {
-            format!(
-                "{} {} {}",
-                format_child_expr(left),
-                explain_binop(op),
-                format_child_expr(right)
-            )
-        }
-        Expr::Call { name, args } => {
-            let arg_list: Vec<String> = args.iter().map(explain_expr).collect();
-            format!("{}({})", name, arg_list.join(", "))
-        }
-        Expr::Index { target, index } => {
-            format!("{}[{}]", format_child_expr(target), explain_expr(index))
+            run_source(source, &mut interpreter);
         }
     }
 }
@@ -292,6 +133,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use volo::{explain_program, run_buffered};
 
     fn eval_to_outputs(source: &str) -> Result<Vec<String>, String> {
         let tokens = lexer::tokenize(source)?;
@@ -531,5 +373,17 @@ mod tests {
             explained,
             "let x = 10\nif ((x % 2) == 0) {\n    print(\"genap\")\n}"
         );
+    }
+
+    #[test]
+    fn test_buffered_run_with_input() {
+        let src = r#"
+            5 nama
+            5 angka
+            1 ("Halo " + nama)
+            1 (angka * 2)
+        "#;
+        let out = run_buffered(src, "Volo\n21").unwrap();
+        assert_eq!(out, "Halo Volo\n42");
     }
 }
