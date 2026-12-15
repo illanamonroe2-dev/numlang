@@ -1,70 +1,48 @@
 # Volo
 
-**Volo** is an experimental, numeric-opcode programming language built from scratch in **Rust**. It implements a complete execution pipeline—from lexical analysis and recursive-descent parsing (AST) to a tree-walking interpreter with CLI and interactive REPL support.
+Volo is an experimental numeric-opcode programming language written in Rust. All control-flow keywords are replaced with integer opcodes (`0`–`8`), backed by a tree-walking interpreter, CLI inspection modes, and a WebAssembly browser playground.
 
-## Features (v0.3)
+**Try Volo in Browser:** `https://<illanamonroe2-dev>.github.io/volo/`
 
-- **Numeric Opcodes:** Uses integer opcodes (`0`–`8`) instead of traditional keywords for statements
-- **Data Types:** Supports 64-bit integers (`Int`), floating-point numbers (`Float`) with automatic type promotion, UTF-8 strings (`Str`), and dynamic/nested arrays (`Array`)
-- **Array Operations:** Zero-based indexing (`arr[0]`), element and nested mutation (`0 arr[0] = 99`), concatenation (`+`), and built-in `len()`
-- **Control Flow & Functions:** Supports `if`/`else`, `while` loops, user-defined functions with local scope, and recursion
-- **CLI & REPL:** Execute `.vl` source files or run code interactively line-by-line
+## Features (v0.3.0)
+
+- **Data Types:** Integer (`i64`), Float (`f64`), String, and Array (with nested arrays and index mutation).
+- **Operators:** Arithmetic (`+`, `-`, `*`, `/`, `%`), comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), and logical (`&&`, `||`, `!`) with short-circuit evaluation.
+- **Functions & Recursion:** User-defined functions with parameters, return values, and recursive calls.
+- **Built-in Functions:** `len`, `push`, `pop`, `int`, `float`, `str`.
+- **CLI Inspection Modes:** `--tokens`, `--ast`, and `--explain` (translates numeric opcodes into readable pseudocode).
+- **Web Playground (WASM):** Runs directly in the browser with `OUTPUT`, `EXPLAIN`, `TOKENS`, `AST`, and a `STDIN` queue for opcode `5`.
 
 ## Opcode Reference
 
-Instead of traditional keywords, Volo uses numeric opcodes to start statements:
+| Opcode | Meaning | Example |
+| :---: | :--- | :--- |
+| `0` | Assign variable / array element | `0 x = 10` / `0 arr[0] = 99` |
+| `1` | Print to output | `1 ("Hello " + name)` |
+| `2` | If | `2 (x > 5) { ... }` |
+| `3` | Else | `3 { ... }` |
+| `4` | While loop | `4 (i < 10) { ... }` |
+| `5` | Read input (stdin) | `5 name` |
+| `6` | Function definition | `6 add(a, b) { ... }` |
+| `7` | Return | `7 (a + b)` |
+| `8` | Call function as statement | `8 push(arr, 42)` |
 
-| Opcode | Description | Example |
-| :--- | :--- | :--- |
-| `0` | Assign variable or array element | `0 x = 3.14` / `0 arr[0] = 99` |
-| `1` | Print expression to stdout | `1 ("Hasil: " + x)` |
-| `2` | Conditional `if` block | `2 (x > 0) { ... }` |
-| `3` | Optional `else` block (follows `2`) | `3 { ... }` |
-| `4` | `while` loop | `4 (i < len(arr)) { ... }` |
-| `5` | Read user input into variable | `5 nama` |
-| `6` | Define function | `6 tambah(a, b) { ... }` |
-| `7` | Return value from function | `7 (a + b)` |
-| `8` | Call function as a statement | `8 greet("Volo")` |
-
-## Built-in Functions
-
-- `len(value)` — Returns the element count of an `Array` or character count of a `Str`.
-
-## Quick Start
-
-### Run a `.vl` File
-
-```bash
-cargo run -- examples/v03_demo.vl
-```
-
-### Start Interactive REPL
-
-```bash
-cargo run
-```
-
-### Run Unit Tests
-
-```bash
-cargo test
-```
-
-## Example (`examples/v03_demo.vl`)
+## Example Program
 
 ```text
-6 rata_rata(data) {
+6 average(data) {
     0 total = 0.0
     0 i = 0
-    0 jumlah = len(data)
-    4 (i < jumlah) {
+    0 count = len(data)
+    4 (i < count) {
         0 total = total + data[i]
         0 i = i + 1
     }
-    7 (total / jumlah)
+    7 (total / count)
 }
 
-0 nilai = [80, 92.5, 88, 95.5]
-0 nilai[0] = 85.0
-1 ("Rata-rata: " + rata_rata(nilai))
-```
+0 scores = [80, 92.5, 88, 95.5]
+8 push(scores, 100)
+1 ("Data: " + scores)
+1 ("Count: " + len(scores))
+1 ("Average: " + average(scores))
